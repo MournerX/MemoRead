@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Notatki z książek</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#5b4bdb">
+<style>
+:root{--bg:#f5f1ea;--card:#fff;--ink:#1c1a2b;--mut:#6b6880;--ac:#5b4bdb;--red:#d8344a;--bd:#e4ded3}
+@media(prefers-color-scheme:dark){:root{--bg:#16151f;--card:#201f2c;--ink:#f1eff8;--mut:#9a97b0;--bd:#33313f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 40px)}
+main{max-width:640px;margin:0 auto}h1{font-size:24px;margin:18px 0 4px}h2{font-size:17px;margin:14px 0 6px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;margin-bottom:12px}
+button{font:inherit;font-weight:600;border:0;border-radius:12px;padding:11px 14px;background:var(--ac);color:#fff;width:100%;margin-top:8px}
+button.sec{background:transparent;color:var(--ac);border:1px solid var(--ac)}button.rec{background:var(--red)}button.danger{background:transparent;color:var(--red);border:1px solid var(--red)}
+button.link{background:none;color:var(--ac);width:auto;padding:4px 0;margin:0;text-align:left}button:disabled{opacity:.5}
+input,select,textarea{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--ink);margin:4px 0 8px}
+textarea{min-height:110px}label,.small{font-size:13px;color:var(--mut)}pre{white-space:pre-wrap;word-wrap:break-word;font:inherit;margin:0}
+.row{display:flex;gap:8px;align-items:flex-end}.row>*{flex:1}.row button{margin-top:0}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:10px 0;padding-bottom:4px}
+.tab{flex:none;width:auto;padding:8px 12px;background:var(--card);color:var(--ink);border:1px solid var(--bd);margin:0}.tab.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.ch{display:inline-block;font-size:12px;background:var(--bd);color:var(--mut);border-radius:8px;padding:1px 7px;margin-right:6px}
+.item{padding:8px 0;border-top:1px solid var(--bd);display:flex;gap:8px;align-items:flex-start}.item:first-child{border-top:0}.item>div{flex:1}
+.x{background:none;color:var(--mut);width:auto;padding:0 6px;margin:0;font-size:18px}
+#timer{font-size:30px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}.status{text-align:center;color:var(--mut);min-height:22px}.err{color:var(--red)!important}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 14px);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;opacity:0;pointer-events:none;transition:opacity .2s;text-align:center;z-index:9}
+#toast.show{opacity:1}#toast.err{background:var(--red);color:#fff}
+svg text{font:11px -apple-system,system-ui,sans-serif;fill:var(--ink)}svg .el{fill:var(--mut);font-size:9.5px}svg line{stroke:var(--mut);stroke-width:1.2;opacity:.6}svg circle{fill:var(--ac)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<main id="app"></main><div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id);
+const h=(t,p={},...c)=>{const e=document.createElement(t);for(const k in p){if(k==='class')e.className=p[k];else if(k.startsWith('on'))e[k]=p[k];else if(k==='value')e.value=p[k];else e.setAttribute(k,p[k])}c.flat(9).forEach(x=>x!=null&&x!==false&&e.append(x.nodeType?x:document.createTextNode(x)));return e};
+const NS='http://www.w3.org/2000/svg';
+const sv=(t,p={},...c)=>{const e=document.createElementNS(NS,t);for(const k in p){if(k.startsWith('on'))e[k]=p[k];else e.setAttribute(k,p[k])}c.flat().forEach(x=>x!=null&&e.append(x.nodeType?x:document.createTextNode(x)));return e};
+const uid=()=>Math.random().toString(36).slice(2,10);
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}};
+let S;try{S=JSON.parse(LS.get('ks_data','null'))}catch(e){S=null}
+S=S&&Array.isArray(S.books)?S:{books:[],lastExport:0};
+const cfg=()=>{try{return JSON.parse(LS.get('ks_cfg','{}'))}catch(e){return{}}};
+let tt;function toast(t,e){const el=$('toast');el.textContent=t;el.className='show'+(e?' err':'');clearTimeout(tt);tt=setTimeout(()=>el.className='',3500)}
+const save=()=>{if(!LS.set('ks_data',JSON.stringify(S)))toast('Nie udało się zapisać danych — zrób eksport!',1)};
+const ui={view:'lib',bookId:null,tab:'notes',charId:null,upto:Infinity,focus:''};
+const book=()=>S.books.find(b=>b.id===ui.bookId);
+const draft={text:''};
+const norm=s=>String(s||'').trim().toLowerCase();
+const num=v=>{const n=parseFloat(String(v).replace(',','.'));return isFinite(n)?n:0};
+const go=(o,top=true)=>{Object.assign(ui,o);render(top)};
+
+/* ---------- API ---------- */
+async function stt(blob,type){
+ const c=cfg();if(!c.kEL)throw new Error('Brak klucza ElevenLabs w ustawieniach');
+ const ext=type.includes('webm')?'webm':type.includes('mpeg')?'mp3':type.includes('wav')?'wav':'m4a';
+ const fd=new FormData();fd.append('model_id',c.mEL||'scribe_v1');fd.append('file',blob,'notatka.'+ext);fd.append('tag_audio_events','false');
+ if(c.lang)fd.append('language_code',c.lang);
+ const r=await fetch('https://api.elevenlabs.io/v1/speech-to-text',{method:'POST',headers:{'xi-api-key':c.kEL},body:fd});
+ if(!r.ok)throw new Error('ElevenLabs '+r.status+': '+(await r.text()).slice(0,160));
+ return ((await r.json()).text||'').trim();
+}
+async function ask(system,user,max=3000){
+ const c=cfg();if(!c.kAN)throw new Error('Brak klucza Anthropic w ustawieniach');
+ const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':c.kAN,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+  body:JSON.stringify({model:c.mAN||'claude-sonnet-5-5',max_tokens:max,system,messages:[{role:'user',content:user}]})});
+ if(!r.ok)throw new Error('Claude '+r.status+': '+(await r.text()).slice(0,160));
+ return ((await r.json()).content||[]).map(x=>x.text||'').join('');
+}
+const parseJSON=t=>{const a=t.indexOf('{'),z=t.lastIndexOf('}');if(a<0||z<a)throw new Error('Claude nie zwrócił poprawnych danych — spróbuj ponownie');return JSON.parse(t.slice(a,z+1))};
+
+/* ---------- model ---------- */
+const findChar=(b,name)=>{const n=norm(name);return n?b.characters.find(c=>norm(c.name)===n||c.aliases.some(a=>norm(a)===n)):null};
+function charByName(b,name,ch){let c=findChar(b,name);if(!c&&norm(name)){c={id:uid(),name:String(name).trim(),aliases:[],first:ch,facts:[]};b.characters.push(c)}return c}
+function resolve(b,x,ch){
+ let c=(x.existing_id&&b.characters.find(k=>k.id===x.existing_id))||findChar(b,x.name);
+ if(c){if(!findChar(b,x.name))c.aliases.push(String(x.name).trim());return c}
+ const m=x.maybe_existing_id&&b.characters.find(k=>k.id===x.maybe_existing_id);
+ if(m&&confirm('Czy „'+x.name+'” to ta sama postać co „'+m.name+'”?')){m.aliases.push(String(x.name).trim());return m}
+ c={id:uid(),name:String(x.name).trim(),aliases:[],first:ch,facts:[]};b.characters.push(c);return c;
+}
+const SYS='Jesteś asystentem czytelnika. Użytkownik czyta powieść i dyktuje notatki. Wyciągaj informacje WYŁĄCZNIE z treści notatki. Nie dodawaj niczego z własnej wiedzy o tej książce (żadnych spoilerów, żadnych domysłów). Piszesz po polsku, zwięźle. Odpowiadasz wyłącznie poprawnym JSON-em, bez komentarza.';
+async function processNote(b,text,ch){
+ const known=b.characters.map(c=>({id:c.id,name:c.name,aliases:c.aliases}));
+ const usr='Książka: "'+b.title+'"\nRozdział: '+ch+'\nZnane postacie (JSON): '+JSON.stringify(known)+'\n\nNotatka użytkownika:\n'+text+
+ '\n\nZwróć JSON o strukturze:\n{"summary":"jedno zdanie","characters":[{"name":"imię jak w notatce","existing_id":"id znanej postaci lub null","maybe_existing_id":"id znanej postaci, jeśli to PRAWDOPODOBNIE ta sama osoba, ale nie masz pewności, inaczej null","facts":["krótki fakt o postaci z notatki"]}],"relations":[{"from":"imię","to":"imię","label":"relacja, np. brat, wróg, kochanek, szef"}],"events":["wydarzenie"],"places":["miejsce"],"themes":["motyw lub symbol"],"quotes":["cytat dosłownie, tylko jeśli użytkownik go podał"],"questions":["pytanie, teoria lub przewidywanie użytkownika"]}\nPuste listy zostaw jako []. Jeśli użytkownik ma wątpliwości co do tożsamości postaci, użyj maybe_existing_id.';
+ const out=parseJSON(await ask(SYS,usr));
+ const arr=x=>Array.isArray(x)?x:[];
+ const note={id:uid(),ts:Date.now(),chapter:ch,text,summary:String(out.summary||'')};
+ b.notes.push(note);
+ for(const x of arr(out.characters)){if(!x||!norm(x.name))continue;const c=resolve(b,x,ch);arr(x.facts).forEach(f=>f&&c.facts.push({id:uid(),text:String(f),chapter:ch,noteId:note.id}))}
+ for(const r of arr(out.relations)){if(!r)continue;const A=charByName(b,r.from,ch),B=charByName(b,r.to,ch);if(!A||!B||A===B)continue;
+  const lab=String(r.label||'powiązanie');
+  if(!b.relations.find(x=>((x.a===A.id&&x.b===B.id)||(x.a===B.id&&x.b===A.id))&&norm(x.label)===norm(lab)))b.relations.push({id:uid(),a:A.id,b:B.id,label:lab,chapter:ch,noteId:note.id})}
+ for(const cat of ['events','places','themes','quotes','questions'])arr(out[cat]).forEach(t=>t&&b.items.push({id:uid(),cat,text:String(t),chapter:ch,noteId:note.id}));
+ save();
+}
+
+/* ---------- recording ---------- */
+const rec={mr:null,stream:null,chunks:[],t0:0,tick:null,wake:null};const R={};
+const fmt=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+const setSt=(t,e)=>{if(R.status){R.status.textContent=t;R.status.className='status'+(e?' err':'')}};
+async function toggleRec(){
+ if(rec.mr&&rec.mr.state==='recording'){rec.mr.stop();return}
+ try{rec.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}catch(e){setSt('Brak dostępu do mikrofonu (wymagany HTTPS i zgoda)',1);return}
+ const mime=['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
+ const mr=rec.mr=new MediaRecorder(rec.stream,mime?{mimeType:mime}:{});rec.chunks=[];
+ mr.ondataavailable=e=>e.data.size&&rec.chunks.push(e.data);
+ mr.onstop=async()=>{clearInterval(rec.tick);rec.stream.getTracks().forEach(t=>t.stop());try{rec.wake&&rec.wake.release()}catch(e){}
+  if(R.btn)R.btn.textContent='● Nagraj notatkę głosową';const type=mr.mimeType||'audio/mp4';await transcribe(new Blob(rec.chunks,{type}),type);rec.chunks=[]};
+ mr.start(5000);rec.t0=Date.now();rec.tick=setInterval(()=>{if(R.timer)R.timer.textContent=fmt(Math.floor((Date.now()-rec.t0)/1000))},500);
+ try{rec.wake=await navigator.wakeLock?.request('screen')}catch(e){}
+ R.btn.textContent='■ Zatrzymaj';setSt('Nagrywanie…');
+}
+async function transcribe(blob,type){
+ try{setSt('Transkrypcja…');const t=await stt(blob,type);draft.text=(draft.text?draft.text+'\n':'')+t;if(R.ta)R.ta.value=draft.text;setSt('Sprawdź tekst (zwłaszcza imiona), popraw i kliknij „Przetwórz”.')}
+ catch(e){setSt(e.message,1)}
+}
+
+/* ---------- views ---------- */
+function render(top=true){const m=$('app');m.textContent='';({lib:vLib,book:vBook,char:vChar,set:vSet})[ui.view](m);if(top)window.scrollTo(0,0)}
+const chip=n=>h('span',{class:'ch'},'r.'+n);
+
+function vLib(m){
+ m.append(h('h1',{},'Moje książki'));
+ const withNotes=S.books.some(b=>b.notes.length);
+ if(withNotes&&Date.now()-(S.lastExport||0)>7*864e5)m.append(h('div',{class:'card'},h('strong',{},'Zrób kopię zapasową'),h('p',{class:'small'},'Dane są tylko w pamięci tej przeglądarki, która może zostać wyczyszczona przez system. Eksportuj je do pliku.'),h('button',{class:'sec',onclick:exportData},'Eksportuj dane')));
+ S.books.forEach(b=>m.append(h('div',{class:'card',onclick:()=>go({view:'book',bookId:b.id,tab:'notes',upto:Infinity,focus:''})},
+  h('strong',{},b.title),b.author?h('div',{class:'small'},b.author):null,h('div',{class:'small'},b.notes.length+' notatek · '+b.characters.length+' postaci · rozdz. '+b.chapter))));
+ if(!S.books.length)m.append(h('p',{class:'small'},'Dodaj pierwszą książkę.'));
+ m.append(h('button',{onclick:()=>{const t=(prompt('Tytuł książki')||'').trim();if(!t)return;const a=(prompt('Autor (opcjonalnie)')||'').trim();
+  const b={id:uid(),title:t,author:a,type:'fabuła',chapter:1,notes:[],characters:[],relations:[],items:[]};S.books.push(b);save();go({view:'book',bookId:b.id,tab:'notes',upto:Infinity,focus:''})}},'+ Dodaj książkę (fabuła)'));
+ m.append(h('button',{class:'sec',onclick:()=>go({view:'set'})},'Ustawienia i kopia zapasowa'));
+}
+
+const TABS=[['notes','Notatki'],['chars','Postacie'],['map','Mapa'],['events','Wydarzenia'],['other','Inne'],['recap','Co było dotąd']];
+function vBook(m){
+ const b=book();if(!b)return go({view:'lib'});
+ m.append(h('button',{class:'link',onclick:()=>go({view:'lib'})},'← Biblioteka'),h('h1',{},b.title),b.author?h('div',{class:'small'},b.author):null);
+ m.append(h('div',{class:'row'},
+  h('div',{},h('label',{},'Czytam rozdział'),h('input',{type:'text',inputmode:'decimal',value:b.chapter,onchange:e=>{b.chapter=num(e.target.value);save();toast('Rozdział: '+b.chapter)}})),
+  h('div',{},h('label',{},'Widok do rozdz. (puste = całość)'),h('input',{type:'text',inputmode:'decimal',value:isFinite(ui.upto)?ui.upto:'',placeholder:'wszystko',onchange:e=>{ui.upto=e.target.value.trim()===''?Infinity:num(e.target.value);render(false)}}))));
+ m.append(h('div',{class:'tabs'},TABS.map(([k,l])=>h('button',{class:'tab'+(ui.tab===k?' on':''),onclick:()=>go({tab:k},false)},l))));
+ ({notes:tNotes,chars:tChars,map:tMap,events:tEvents,other:tOther,recap:tRecap})[ui.tab](m,b);
+ m.append(h('button',{class:'danger',style:'margin-top:24px',onclick:()=>{if(confirm('Usunąć książkę „'+b.title+'” wraz z całą zawartością?')){S.books=S.books.filter(x=>x!==b);save();go({view:'lib'})}}},'Usuń książkę'));
+}
+
+function tNotes(m,b){
+ const c=h('div',{class:'card'});
+ R.timer=h('div',{id:'timer'},'00:00');R.status=h('div',{class:'status'},'Gotowy');
+ R.btn=h('button',{class:'rec',onclick:toggleRec},(rec.mr&&rec.mr.state==='recording')?'■ Zatrzymaj':'● Nagraj notatkę głosową');
+ const file=h('input',{type:'file',accept:'audio/*,video/mp4',hidden:'',onchange:e=>{const f=e.target.files[0];if(f)transcribe(f,f.type||'audio/mp4');e.target.value=''}});
+ R.ta=h('textarea',{placeholder:'Tu pojawi się transkrypcja. Możesz też wpisać notatkę ręcznie.',oninput:e=>draft.text=e.target.value});R.ta.value=draft.text;
+ const go_=h('button',{onclick:async()=>{const t=draft.text.trim();if(!t){setSt('Brak tekstu notatki',1);return}
+  go_.disabled=true;R.btn.disabled=true;try{setSt('Analizuję notatkę…');await processNote(b,t,b.chapter);draft.text='';render(false);toast('Notatka dodana')}catch(e){setSt(e.message,1);go_.disabled=false;R.btn.disabled=false}}},'Przetwórz notatkę (rozdz. '+b.chapter+')');
+ c.append(R.timer,R.status,R.btn,h('button',{class:'sec',onclick:()=>file.click()},'Wybierz plik audio'),file,R.ta,go_,
+  h('p',{class:'small'},'Nie blokuj ekranu podczas nagrywania. Audio idzie do ElevenLabs, tekst do Anthropic; nagranie nie jest zapisywane.'));
+ m.append(c);
+ const ns=b.notes.filter(n=>n.chapter<=ui.upto).slice().reverse();
+ if(!ns.length)m.append(h('p',{class:'small'},'Brak notatek.'));
+ ns.forEach(n=>m.append(h('div',{class:'card'},h('div',{class:'small'},chip(n.chapter),new Date(n.ts).toLocaleString('pl-PL')),h('pre',{},n.text),n.summary?h('div',{class:'small',style:'margin-top:6px'},'→ '+n.summary):null,
+  h('button',{class:'link',style:'color:var(--red)',onclick:()=>{if(!confirm('Usunąć notatkę i wyciągnięte z niej fakty?'))return;
+   b.notes=b.notes.filter(x=>x!==n);b.relations=b.relations.filter(x=>x.noteId!==n.id);b.items=b.items.filter(x=>x.noteId!==n.id);b.characters.forEach(c=>c.facts=c.facts.filter(f=>f.noteId!==n.id));save();render(false)}},'Usuń'))));
+}
+
+const visChars=b=>b.characters.filter(c=>c.first<=ui.upto).sort((a,z)=>a.name.localeCompare(z.name,'pl'));
+function tChars(m,b){
+ const cs=visChars(b);
+ if(!cs.length)m.append(h('p',{class:'small'},'Postacie pojawią się po pierwszej przetworzonej notatce.'));
+ cs.forEach(c=>{const n=c.facts.filter(f=>f.chapter<=ui.upto).length;m.append(h('div',{class:'card',onclick:()=>go({view:'char',charId:c.id})},h('strong',{},c.name),c.aliases.length?h('span',{class:'small'},' ('+c.aliases.join(', ')+')'):null,h('div',{class:'small'},n+' faktów · od rozdz. '+c.first)))});
+ m.append(h('button',{class:'sec',onclick:()=>{const n=(prompt('Imię postaci')||'').trim();if(!n)return;if(findChar(b,n)){toast('Taka postać już istnieje',1);return}b.characters.push({id:uid(),name:n,aliases:[],first:b.chapter,facts:[]});save();render(false)}},'+ Dodaj postać ręcznie'));
+}
+
+function vChar(m){
+ const b=book(),c=b&&b.characters.find(x=>x.id===ui.charId);if(!c)return go({view:'book'});
+ m.append(h('button',{class:'link',onclick:()=>go({view:'book',tab:'chars'})},'← '+b.title),h('h1',{},c.name));
+ m.append(h('div',{class:'small'},'Inne nazwy: '+(c.aliases.join(', ')||'brak')));
+ m.append(h('div',{class:'row'},
+  h('button',{class:'sec',onclick:()=>{const n=(prompt('Nowe imię',c.name)||'').trim();if(n){c.name=n;save();render(false)}}},'Zmień imię'),
+  h('button',{class:'sec',onclick:()=>{const v=prompt('Inne nazwy po przecinku',c.aliases.join(', '));if(v!==null){c.aliases=v.split(',').map(s=>s.trim()).filter(Boolean);save();render(false)}}},'Aliasy')));
+ const facts=c.facts.filter(f=>f.chapter<=ui.upto).sort((a,z)=>a.chapter-z.chapter);
+ const fc=h('div',{class:'card'},h('strong',{},'Co wiemy'));
+ if(!facts.length)fc.append(h('p',{class:'small'},'Brak faktów.'));
+ facts.forEach(f=>fc.append(h('div',{class:'item'},h('div',{},chip(f.chapter),f.text),h('button',{class:'x',onclick:()=>{c.facts=c.facts.filter(x=>x!==f);save();render(false)}},'×'))));
+ fc.append(h('button',{class:'sec',onclick:()=>{const t=(prompt('Nowy fakt o postaci')||'').trim();if(t){c.facts.push({id:uid(),text:t,chapter:b.chapter,noteId:null});save();render(false)}}},'+ Dodaj fakt'));
+ m.append(fc);
+ const rels=b.relations.filter(r=>(r.a===c.id||r.b===c.id)&&r.chapter<=ui.upto);
+ const rc=h('div',{class:'card'},h('strong',{},'Relacje'));
+ if(!rels.length)rc.append(h('p',{class:'small'},'Brak relacji.'));
+ rels.forEach(r=>{const o=b.characters.find(x=>x.id===(r.a===c.id?r.b:r.a));rc.append(h('div',{class:'item'},h('div',{},chip(r.chapter),r.label+(r.a===c.id?' → ':' ← ')+(o?o.name:'?')),h('button',{class:'x',onclick:()=>{b.relations=b.relations.filter(x=>x!==r);save();render(false)}},'×')))});
+ rc.append(h('button',{class:'sec',onclick:()=>{const n=(prompt('Z kim? (imię postaci)')||'').trim();if(!n)return;const l=(prompt('Jaka relacja? (np. brat, wróg)')||'').trim();if(!l)return;const o=charByName(b,n,b.chapter);if(o===c)return;b.relations.push({id:uid(),a:c.id,b:o.id,label:l,chapter:b.chapter,noteId:null});save();render(false)}},'+ Dodaj relację'));
+ m.append(rc);
+ m.append(h('button',{class:'sec',onclick:()=>{const others=b.characters.filter(x=>x!==c);if(!others.length)return;
+  const i=parseInt(prompt('Scal „'+c.name+'” z postacią (wpisz numer):\n'+others.map((x,k)=>(k+1)+'. '+x.name).join('\n')),10);const t=others[i-1];if(!t)return;
+  t.aliases=[...new Set([...t.aliases,c.name,...c.aliases])].filter(a=>norm(a)!==norm(t.name));t.facts.push(...c.facts);t.first=Math.min(t.first,c.first);
+  b.relations.forEach(r=>{if(r.a===c.id)r.a=t.id;if(r.b===c.id)r.b=t.id});b.relations=b.relations.filter(r=>r.a!==r.b);
+  b.characters=b.characters.filter(x=>x!==c);save();toast('Scalono z „'+t.name+'”');go({charId:t.id})}},'Scal z inną postacią (duplikat)'));
+ m.append(h('button',{class:'danger',onclick:()=>{if(!confirm('Usunąć postać „'+c.name+'” i jej relacje?'))return;b.relations=b.relations.filter(r=>r.a!==c.id&&r.b!==c.id);b.characters=b.characters.filter(x=>x!==c);save();go({view:'book',tab:'chars'})}},'Usuń postać'));
+}
+
+function layout(nodes,edges,W,H){
+ const P=nodes.map((n,i)=>{const a=2*Math.PI*i/nodes.length;return{n,x:W/2+Math.cos(a)*W*.3,y:H/2+Math.sin(a)*H*.3,vx:0,vy:0}});
+ const idx=new Map(P.map((p,i)=>[p.n.id,i]));
+ for(let it=0;it<300;it++){const T=1-it/300;
+  for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){let dx=P[i].x-P[j].x,dy=P[i].y-P[j].y,d2=dx*dx+dy*dy+.5,f=3500/d2,d=Math.sqrt(d2);dx/=d;dy/=d;P[i].vx+=dx*f;P[i].vy+=dy*f;P[j].vx-=dx*f;P[j].vy-=dy*f}
+  edges.forEach(e=>{const a=P[idx.get(e.a)],b=P[idx.get(e.b)];if(!a||!b)return;let dx=b.x-a.x,dy=b.y-a.y,d=Math.sqrt(dx*dx+dy*dy)+.01,f=(d-110)*.03;dx/=d;dy/=d;a.vx+=dx*f;a.vy+=dy*f;b.vx-=dx*f;b.vy-=dy*f});
+  P.forEach(p=>{p.vx+=(W/2-p.x)*.01;p.vy+=(H/2-p.y)*.01;p.x+=Math.max(-12,Math.min(12,p.vx))*T;p.y+=Math.max(-12,Math.min(12,p.vy))*T;p.vx*=.5;p.vy*=.5;p.x=Math.max(34,Math.min(W-34,p.x));p.y=Math.max(24,Math.min(H-30,p.y))});}
+ return P;
+}
+function tMap(m,b){
+ const vis=b.characters.filter(c=>c.first<=ui.upto),ids=new Set(vis.map(c=>c.id));
+ let rel=b.relations.filter(r=>r.chapter<=ui.upto&&ids.has(r.a)&&ids.has(r.b));
+ if(ui.focus&&!ids.has(ui.focus))ui.focus='';
+ if(ui.focus)rel=rel.filter(r=>r.a===ui.focus||r.b===ui.focus);
+ const used=new Set();rel.forEach(r=>{used.add(r.a);used.add(r.b)});
+ const nodes=vis.filter(c=>used.has(c.id));
+ const sel=h('select',{onchange:e=>{ui.focus=e.target.value;render(false)}},h('option',{value:''},'Wszystkie postacie'),vis.slice().sort((a,z)=>a.name.localeCompare(z.name,'pl')).map(c=>h('option',{value:c.id},'Skup na: '+c.name)));sel.value=ui.focus;
+ m.append(sel);
+ if(!nodes.length){m.append(h('p',{class:'small'},'Mapa pojawi się, gdy w notatkach padną relacje między postaciami (np. „Anna to siostra Jana”).'));return}
+ const W=360,H=Math.max(300,Math.min(520,nodes.length*52)),P=layout(nodes,rel,W,H),pos=new Map(P.map(p=>[p.n.id,p]));
+ const svg=sv('svg',{viewBox:'0 0 '+W+' '+H,width:'100%',style:'background:var(--card);border:1px solid var(--bd);border-radius:16px'});
+ rel.forEach(r=>{const a=pos.get(r.a),b2=pos.get(r.b);svg.append(sv('line',{x1:a.x,y1:a.y,x2:b2.x,y2:b2.y}),sv('text',{class:'el','text-anchor':'middle',x:(a.x+b2.x)/2,y:(a.y+b2.y)/2-3},r.label))});
+ P.forEach(p=>svg.append(sv('g',{style:'cursor:pointer',onclick:()=>go({view:'char',charId:p.n.id})},sv('circle',{cx:p.x,cy:p.y,r:9}),sv('text',{'text-anchor':'middle',x:p.x,y:p.y+22},p.n.name.length>14?p.n.name.slice(0,13)+'…':p.n.name))));
+ m.append(svg,h('p',{class:'small'},'Dotknij postaci, aby zobaczyć jej kartę. Wybierz „Skup na”, gdy mapa robi się zatłoczona.'));
+}
+
+const byCh=(a,z)=>a.chapter-z.chapter||0;
+function tEvents(m,b){
+ const it=b.items.filter(i=>i.cat==='events'&&i.chapter<=ui.upto).sort(byCh);
+ m.append(h('p',{class:'small'},'Chronologia wg kolejności czytania (nie musi być kolejnością fabularną).'));
+ if(!it.length)m.append(h('p',{class:'small'},'Brak wydarzeń.'));
+ const c=h('div',{class:'card'});it.forEach(i=>c.append(itemRow(b,i)));if(it.length)m.append(c);
+}
+const itemRow=(b,i)=>h('div',{class:'item'},h('div',{},chip(i.chapter),i.text),h('button',{class:'x',onclick:()=>{b.items=b.items.filter(x=>x!==i);save();render(false)}},'×'));
+function tOther(m,b){
+ [['places','Miejsca'],['themes','Motywy i symbole'],['quotes','Cytaty'],['questions','Pytania i teorie']].forEach(([k,l])=>{
+  const it=b.items.filter(i=>i.cat===k&&i.chapter<=ui.upto).sort(byCh);const c=h('div',{class:'card'},h('strong',{},l));
+  if(!it.length)c.append(h('p',{class:'small'},'Brak.'));it.forEach(i=>c.append(itemRow(b,i)));m.append(c)});
+}
+function tRecap(m,b){
+ const ns=b.notes.filter(n=>n.chapter<=ui.upto).sort((a,z)=>a.chapter-z.chapter||a.ts-z.ts);
+ const out=h('pre',{});const st=h('div',{class:'status'});
+ const btn=h('button',{onclick:async()=>{if(!ns.length){st.textContent='Brak notatek';return}btn.disabled=true;st.className='status';st.textContent='Piszę przypomnienie…';
+  try{const chars=visChars(b).map(c=>c.name+': '+c.facts.filter(f=>f.chapter<=ui.upto).map(f=>f.text).join('; ')).join('\n');
+   const rels=b.relations.filter(r=>r.chapter<=ui.upto).map(r=>{const A=b.characters.find(x=>x.id===r.a),B=b.characters.find(x=>x.id===r.b);return A&&B?A.name+' —'+r.label+'→ '+B.name:''}).filter(Boolean).join('\n');
+   const usr='Książka: "'+b.title+'". Notatki czytelnika (do rozdz. '+(isFinite(ui.upto)?ui.upto:b.chapter)+'):\n'+ns.map(n=>'[rozdz. '+n.chapter+'] '+n.text).join('\n')+'\n\nPostacie i fakty:\n'+chars+'\n\nRelacje:\n'+rels+
+   '\n\nNapisz po polsku przypomnienie „co było dotąd” dla czytelnika wracającego do książki: 1) Fabuła w skrócie, 2) Kluczowe postacie i relacje, 3) Otwarte wątki oraz pytania i teorie czytelnika. Opieraj się WYŁĄCZNIE na podanych notatkach, nie dodawaj nic z własnej wiedzy o książce i nie zdradzaj dalszej fabuły. Jeśli notatki są szczątkowe, napisz to wprost.';
+   out.textContent=await ask('Jesteś asystentem czytelnika. Piszesz zwięźle, po polsku, wyłącznie na podstawie dostarczonych notatek.',usr,2000);st.textContent=''}
+  catch(e){st.className='status err';st.textContent=e.message}finally{btn.disabled=false}}},'Wygeneruj przypomnienie');
+ m.append(h('div',{class:'card'},h('p',{class:'small'},'Streszczenie Twoich notatek do wybranego rozdziału, bez spoilerów z dalszych części.'),btn,st,out));
+}
+
+function vSet(m){
+ const c=cfg(),f=(id,l,t='text',ph='')=>[h('label',{},l),h('input',{id,type:t,value:c[id]||'',placeholder:ph,autocomplete:'off'})];
+ m.append(h('button',{class:'link',onclick:()=>go({view:'lib'})},'← Biblioteka'),h('h1',{},'Ustawienia'));
+ m.append(h('div',{class:'card'},f('kEL','Klucz ElevenLabs','password'),f('kAN','Klucz Anthropic','password'),f('mEL','Model transkrypcji','text','scribe_v1'),f('mAN','Model Claude','text','claude-sonnet-5-5'),f('lang','Język (kod, np. pl)','text','pl'),
+  h('button',{onclick:()=>{const o={};['kEL','kAN','mEL','mAN','lang'].forEach(k=>o[k]=$(k).value.trim());LS.set('ks_cfg',JSON.stringify(o));toast('Zapisano')}},'Zapisz'),
+  h('p',{class:'small'},'Klucze są tylko w tej przeglądarce i nie trafiają do eksportu. Ustaw limity wydatków w obu kontach.')));
+ m.append(h('div',{class:'card'},h('strong',{},'Kopia zapasowa'),h('p',{class:'small'},'Eksport zawiera książki, notatki i postacie (bez kluczy API).'),h('button',{onclick:exportData},'Eksportuj dane'),
+  h('button',{class:'sec',onclick:()=>$('imp').click()},'Importuj z pliku'),h('input',{id:'imp',type:'file',accept:'application/json,.json',hidden:'',onchange:importData})));
+}
+async function exportData(){
+ const name='ksiazki-'+new Date().toISOString().slice(0,10)+'.json';S.lastExport=Date.now();save();
+ const f=new File([JSON.stringify(S,null,1)],name,{type:'application/json'});
+ try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e.name==='AbortError')return}
+ const a=h('a',{href:URL.createObjectURL(f),download:name});document.body.append(a);a.click();a.remove();toast('Plik wyeksportowany');
+}
+async function importData(e){
+ const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{const j=JSON.parse(await f.text());if(!j||!Array.isArray(j.books))throw 0;
+  if(!confirm('Zastąpić obecne dane ('+S.books.length+' książek) danymi z pliku ('+j.books.length+' książek)?'))return;S=j;save();toast('Zaimportowano');go({view:'lib'})}
+ catch(x){toast('Nieprawidłowy plik',1)}
+}
+
+render();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
